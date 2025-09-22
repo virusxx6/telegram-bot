@@ -6,7 +6,7 @@ from telegram.ext import Application, CommandHandler, CallbackQueryHandler, Cont
 
 # === CONFIGURATION (SIRF YE EDIT KARNA HAI) ===
 BOT_TOKEN = "8377968486:AAHhPC7plNnvsGaAmbXfuZCQ5LuszA3RtFM"
-ADMIN_ID = "7716876291"
+ADMIN_ID = 7716876291
 
 # === DATABASE SETUP ===
 DB_NAME = "database.db"
@@ -123,7 +123,7 @@ async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
     ]
 
     await update.message.reply_text(
-        "👋 Welcome! Earn ⭐ by inviting friends.\nEach referral = +10⭐",
+        "👋 Welcome! Earn ⭐ by inviting friends.\nEach referral = +2⭐",
         reply_markup=InlineKeyboardMarkup(keyboard)
     )
 
@@ -134,7 +134,7 @@ async def button_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
     if query.data == "earn":
         ref_link = f"https://t.me/{context.bot.username}?start={user_id}"
-        await query.edit_message_text(f"💰 *Invite & Earn!*\nShare this link:\n{ref_link}\nEach friend = +10⭐", parse_mode="Markdown")
+        await query.edit_message_text(f"💰 *Invite & Earn!*\nShare this link:\n{ref_link}\nEach friend = +2⭐", parse_mode="Markdown")
 
     elif query.data == "profile":
         balance = get_balance(user_id)
@@ -142,8 +142,8 @@ async def button_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
     elif query.data == "withdraw":
         balance = get_balance(user_id)
-        if balance < 50:
-            await query.edit_message_text(f"❌ Minimum 50⭐ needed to withdraw.\nCurrent: {balance}")
+        if balance <15:
+            await query.edit_message_text(f"❌ Minimum 15⭐ needed to withdraw.\nCurrent: {balance}")
         else:
             await query.edit_message_text("💸 Send your TON/USDT wallet address (just type it here).")
             context.user_data["awaiting_wallet"] = True
@@ -358,3 +358,99 @@ if __name__ == "__main__":
     init_db()
     application.run_polling()
 
+import json
+import os
+from telegram import Update
+from telegram.ext import ApplicationBuilder, CommandHandler, ContextTypes
+
+# === CONFIG ===
+BOT_TOKEN = "8377968486:AAHhPC7plNnvsGaAmbXfuZCQ5LuszA3RtFM" 
+ADMIN_ID = 7716876291
+
+# === DATA STORAGE ===
+DATA_FILE = "data.json"
+
+def load_data():
+    if os.path.exists(DATA_FILE):
+        with open(DATA_FILE, "r") as f:
+            return json.load(f)
+    return {"users": {}, "balances": {}}
+
+def save_data():
+    with open(DATA_FILE, "w") as f:
+        json.dump(data, f)
+
+data = load_data()
+
+# === COMMAND HANDLERS ===
+async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    user = update.effective_user
+    user_id = str(user.id)
+    args = context.args
+
+    if user_id not in data["users"]:
+        data["users"][user_id] = {"referrer": None}
+        data["balances"][user_id] = 0
+
+        # Referral system
+        if args:
+            referrer_id = args[0]
+            if referrer_id != user_id:
+                data["users"][user_id]["referrer"] = referrer_id
+                if referrer_id not in data["balances"]:
+                    data["balances"][referrer_id] = 0
+                data["balances"][referrer_id] += 10  # reward points per referral
+        save_data()
+
+    referral_link = f"https://t.me/{context.bot.username}?start={user_id}"
+    text = (
+        f"👋 Hello {user.first_name}!\n\n"
+        f"💰 Your Balance: {data['balances'][user_id]}\n"
+        f"🔗 Your Referral Link:\n{referral_link}\n\n"
+        "Invite friends and earn 2⭐ points each!"
+    )
+    await update.message.reply_text(text)
+
+async def balance(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    user_id = str(update.effective_user.id)
+    balance = data["balances"].get(user_id, 0)
+    await update.message.reply_text(f"💰 Your Current Balance: {balance} points")
+
+async def stats(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    user_id = str(update.effective_user.id)
+    if user_id != str(ADMIN_ID):
+        await update.message.reply_text("❌ You are not authorized.")
+        return
+
+    total_users = len(data["users"])
+    total_points = sum(data["balances"].values())
+    await update.message.reply_text(
+        f"📊 Total Users: {total_users}\n💰 Total Points Distributed: {total_points}"
+    )
+
+async def add_balance(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    user_id = str(update.effective_user.id)
+    if user_id != str(ADMIN_ID):
+        await update.message.reply_text("❌ You are not authorized.")
+        return
+
+    try:
+        target_id = context.args[0]
+        amount = int(context.args[1])
+        if target_id not in data["balances"]:
+            data["balances"][target_id] = 0
+        data["balances"][target_id] += amount
+        save_data()
+        await update.message.reply_text(f"✅ Added {amount} points to {target_id}")
+    except:
+        await update.message.reply_text("❗ Usage: /addbalance <user_id> <amount>")
+
+# === MAIN ===
+app = ApplicationBuilder().token(BOT_TOKEN).build()
+app.add_handler(CommandHandler("start", start))
+app.add_handler(CommandHandler("balance", balance))
+app.add_handler(CommandHandler("stats", stats))
+app.add_handler(CommandHandler("addbalance", add_balance))
+
+if __name__ == "__main__":
+    app.run_polling()
